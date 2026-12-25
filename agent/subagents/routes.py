@@ -373,6 +373,7 @@ class _ChildStart:
     provider: str
     provider_names: frozenset[str]
     model: str
+    base_url: Any
     endpoint_picks_model: bool
 
     @classmethod
@@ -385,7 +386,7 @@ class _ChildStart:
         model = startup_model(provider, endpoint.base_url, configured)
         names = (provider, endpoint.requested_provider, route.configured_provider)
         return cls(provider, frozenset(str(n).strip().lower() for n in names if n), str(model or ""),
-                   model != startup_spelling(configured, provider))
+                   endpoint.base_url, model != startup_spelling(configured, provider, endpoint.base_url))
 
     def runs_on(self, name: str, value: Any) -> bool:
         """Whether *value* names this start's ``model``/``provider``. Another spelling of the model does; a model the
@@ -395,7 +396,7 @@ class _ChildStart:
         asked = value.strip()
         if name == "provider":
             return asked.lower() in self.provider_names
-        return self.model.lower() in (asked.lower(), str(startup_spelling(asked, self.provider)).lower())
+        return self.model.lower() in (asked.lower(), str(startup_spelling(asked, self.provider, self.base_url)).lower())
 
 
 def _route_conflict(task_list: list[dict[str, Any]], routes: list[TaskRoute], requested: Mapping[str, Any],
