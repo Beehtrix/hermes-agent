@@ -692,9 +692,10 @@ button.portal-section-title:hover {
   margin-inline: calc(-1 * var(--portal-sidebar-machine-pad));
   padding-inline: var(--portal-sidebar-machine-pad);
   padding-bottom: 1.25rem;
-  border-radius: var(--portal-sidebar-machine-radius) var(--portal-sidebar-machine-radius) 0 0;
   /* Only the bottom edge fades: an open machine's header sticks to the top edge and must stay
-     legible over the agents scrolling under it. */
+     legible over the agents scrolling under it. Do not round this scroller itself: a top-right
+     radius clips the thin scrollbar thumb at scrollTop=0; the sticky heading below masks its own
+     top corner spandrels instead. */
   mask-image: linear-gradient(
     to bottom,
     var(--portal-raw-black) calc(100% - (var(--scroll-fade-pad) + var(--scroll-fade-size)) * var(--scroll-fade-bottom)),
@@ -1540,14 +1541,25 @@ button.portal-section-title:hover {
   position: sticky;
   top: 0;
   z-index: 1;
-  border-radius: var(--portal-sidebar-machine-radius) var(--portal-sidebar-machine-radius) 0 0;
-  background:
-    linear-gradient(var(--portal-machine-head-state), var(--portal-machine-head-state)),
-    linear-gradient(var(--portal-sidebar-machine-fill), var(--portal-sidebar-machine-fill)), var(--artwork-panel-noise),
-    linear-gradient(var(--portal-sidebar-background), var(--portal-sidebar-background));
+  isolation: isolate;
+  /* Unrounded opaque sidebar backing on the heading itself masks the top two 12px spandrels at any
+     scrollbar width (0px overlay or ~8px classic) without rounding/clipping the scroller's thumb. */
+  border-radius: 0;
+  background: var(--artwork-panel-noise), linear-gradient(var(--portal-sidebar-background), var(--portal-sidebar-background));
   background-color: var(--portal-machine-head-state);
 }
 
+.portal-sidebar [data-slot='gateway-group'][data-open='true'] > [data-slot='gateway-heading']::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  border-radius: var(--portal-sidebar-machine-radius) var(--portal-sidebar-machine-radius) 0 0;
+  background:
+    linear-gradient(var(--portal-machine-head-state), var(--portal-machine-head-state)),
+    linear-gradient(var(--portal-sidebar-machine-fill), var(--portal-sidebar-machine-fill));
+}
 .portal-sidebar
   [data-slot='gateway-group'][data-open='true']
   > [data-slot='gateway-heading']:is(:hover, :has(:focus-visible), :has(.portal-machine-status[data-state='open'])) {
