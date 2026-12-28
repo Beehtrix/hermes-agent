@@ -721,10 +721,13 @@ class GatewayGoalsMixin:
             source.profile = profile  # the injected turn's runtime scope, as ``_loop_route_source`` pins it
         return source, entry.session_key
 
-    def _loop_tick_event(self, source: Any, wakeup: str, claim: Optional[str], sid: str, quiet: bool) -> Any:
+    def _loop_tick_event(
+        self, source: Any, wakeup: str, claim: Optional[str], sid: str, quiet: bool, route: Optional[dict] = None,
+    ) -> Any:
         """The adapter-path tick turn: internal, carrying its claim token, and heartbeat-quiet when asked.
         A slash tick (completed at dispatch) carries ``""``: no claim to guard, and never another tick's."""
         event = self._synthetic_prompt_event(source, wakeup, internal=True)
+        event._loop_route = route
         if claim is not None:
             event.metadata = {**(event.metadata or {}), LOOP_TICK_METADATA: claim}
         if claim:
@@ -834,7 +837,7 @@ class GatewayGoalsMixin:
                 # A slash tick is completed below while its command's turn is only spawned: its claim is
                 # released by then, so the turn carries the empty one (the guard passes it, and its own
                 # post-turn hook never completes a later tick's claim).
-                await adapter.handle_message(self._loop_tick_event(source, wakeup, "" if slash else claim, sid, quiet))
+                await adapter.handle_message(self._loop_tick_event(source, wakeup, "" if slash else claim, sid, quiet, route))
             # A slash tick is completed here, at dispatch (caps + scheduling): a pure command never reaches
             # the post-turn completion hook, and a skill's spawned turn reaches it with the empty claim.
             if slash:
