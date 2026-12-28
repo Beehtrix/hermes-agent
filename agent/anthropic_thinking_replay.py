@@ -20,6 +20,7 @@ signed blocks in ordered carriers, which the old ``reasoning_details``-only repa
 from __future__ import annotations
 
 import hashlib
+import json
 import logging
 from typing import Any
 
@@ -44,7 +45,7 @@ def _fingerprint(block: Any) -> str | None:
 
 def tracks_rejected_thinking(agent: Any) -> bool:
     """Signed-replay routes only (Anthropic and its cloud platforms, MiniMax): Kimi, DeepSeek and
-    third-party routes keep their own replay contract and the one-request ``reasoning_details`` repair."""
+    third-party routes keep their own replay contract (``remember_rejected_carriers``)."""
     from agent.anthropic_thinking_policy import SIGNED_REPLAY_ROUTES, anthropic_thinking_route
 
     return getattr(agent, "api_mode", None) == "anthropic_messages" and anthropic_thinking_route(
@@ -168,12 +169,41 @@ def strip_rejected_thinking(message: Any, rejected: set[str] | None) -> int:
 
 def apply_rejected_thinking_suppression(agent: Any, messages: Any) -> int:
     """Filter rejected thinking from a request copy rebuilt from canonical history."""
-    if not isinstance(messages, list) or not tracks_rejected_thinking(agent):
+    chat = getattr(agent, "api_mode", None) == "chat_completions"
+    if not isinstance(messages, list) or not (chat or tracks_rejected_thinking(agent)):
         return 0
     rejected = _rejected(agent)
     if not rejected:
         return 0
+    if chat:
+        from agent.reasoning_carriers import strip_replay_carriers
+
+        return strip_replay_carriers([m for m in messages if _row_fingerprint(m) in rejected])
     return sum(strip_rejected_thinking(message, rejected) for message in messages)
+
+
+def _row_fingerprint(message: Any) -> str | None:
+    """One chat-completions row's ``reasoning_details`` (a relay's signed blocks or a profile's carrier record)."""
+    details = message.get("reasoning_details") if isinstance(message, dict) else None
+    if not isinstance(details, list) or not details:
+        return None
+    payload = json.dumps(details, sort_keys=True, default=str)
+    return hashlib.sha256(f"row\0{payload}".encode("utf-8", "replace")).hexdigest()
+
+
+def remember_rejected_carriers(agent: Any, api_messages: Any) -> int:
+    """The same repair where the message, not an Anthropic block, holds the reasoning: strip every carrier
+    from the retry copy. On chat completions the rejected rows stay stripped for the session: the blob is
+    bound to the messages before it, so once those were shortened every later request fails too (#177912)."""
+    from agent.reasoning_carriers import strip_replay_carriers
+
+    if getattr(agent, "api_mode", None) == "chat_completions" and isinstance(api_messages, list):
+        current = {fp for message in api_messages if (fp := _row_fingerprint(message)) is not None}
+        if current:
+            rejected = _rejected(agent)
+            rejected.update(current)
+            _persist(agent, rejected)
+    return strip_replay_carriers(api_messages)
 
 
 def remember_rejected_thinking(agent: Any, api_messages: Any) -> int:

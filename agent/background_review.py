@@ -1138,6 +1138,8 @@ def build_cache_parity_fork(
     # routed fork build its own.
     if not _routed:
         review_agent._cached_system_prompt = agent._cached_system_prompt
+        # Same history, same rejected reasoning: without storage the fork cannot read what this session learned.
+        review_agent._anthropic_rejected_thinking = getattr(agent, "_anthropic_rejected_thinking", None)
         review_agent._cached_system_prompt_static = getattr(agent, "_cached_system_prompt_static", None)
         # A parent whose static rebuild already failed sends this prompt unsplit; keep the memo so
         # the fork does not rebuild the tier and place a breakpoint the parent never sent.
