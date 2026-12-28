@@ -1,11 +1,13 @@
 // @vitest-environment jsdom
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { $pinnedSessionIds, pinSession } from '@/store/layout'
 import { $sessions } from '@/store/session'
+import * as sessionPins from '@/store/session-pin-sync'
+import { $sessionTiles } from '@/store/session-states'
 import type { SessionInfo } from '@/types/hermes'
 
-import { toggleTilePin } from './session-tile'
+import { tileStoredRow, toggleTilePin } from './session-tile'
 
 const STORED = 'tile-session-1'
 
@@ -34,11 +36,13 @@ describe('toggleTilePin', () => {
   beforeEach(() => {
     $sessions.set([])
     $pinnedSessionIds.set([])
+    $sessionTiles.set([])
   })
 
   afterEach(() => {
     $sessions.set([])
     $pinnedSessionIds.set([])
+    $sessionTiles.set([])
   })
 
   it('pins a session that is not yet pinned', () => {
@@ -70,6 +74,30 @@ describe('toggleTilePin', () => {
     // Pin is keyed on the lineage root, not the rotated live id.
     expect($pinnedSessionIds.get()).toContain(STORED)
     expect($pinnedSessionIds.get()).not.toContain('tile-session-1-compressed')
+  })
+
+  it("resolves the row of the tile's own owner, not the first same-id copy", () => {
+    const mine = row({ connection_id: 'remote-b', pinned: true, profile: 'default' })
+    const other = row({ pinned: false, profile: 'default' })
+    $sessions.set([other, mine])
+    $sessionTiles.set([{ ownerRoute: { connectionId: 'remote-b', profile: 'default' }, storedSessionId: STORED }])
+
+    expect(tileStoredRow(STORED)).toBe(mine)
+  })
+
+  it('does not hand a tile owned by C the loaded same-id copy from B', () => {
+    const b = row({ connection_id: 'gateway-b', pinned: true, profile: 'default' })
+    $sessions.set([b])
+    $sessionTiles.set([{ ownerRoute: { connectionId: 'gateway-c', profile: 'default' }, storedSessionId: STORED }])
+    const unpin = vi.spyOn(sessionPins, 'unpinSessionDurable')
+
+    expect(tileStoredRow(STORED)).toBeUndefined()
+
+    // The tile's Unpin toggles C's id, never B's row: no durable unpin was aimed at it.
+    toggleTilePin(STORED)
+    expect(unpin).not.toHaveBeenCalled()
+    expect(b.pinned).toBe(true)
+    expect($pinnedSessionIds.get()).toContain(STORED)
   })
 
   it('falls back to storedSessionId when the row is not loaded', () => {

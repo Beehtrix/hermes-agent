@@ -6,7 +6,7 @@ import { registry } from '@/contrib'
 import { CHAT_HEADER_IDENTITY_AREA, type ChatHeaderIdentityContribution } from '@/lib/chat-header-identity'
 import { $pinnedSessionIds } from '@/store/layout'
 import { $profiles } from '@/store/profile'
-import { $sessions } from '@/store/session'
+import { $sessions, forgetSessionOwnerHintsForSession, setSessionOwnerHint } from '@/store/session'
 
 import { ChatHeader } from './chat-header'
 
@@ -53,8 +53,81 @@ describe('ChatHeader identity slot', () => {
     dispose?.()
     dispose = undefined
     cleanup()
+    forgetSessionOwnerHintsForSession('shared-id')
     $sessions.set([])
     $profiles.set([])
+  })
+
+  it('offers Unpin for a server-flag-only pin the local set never adopted', () => {
+    $sessions.set([{ id: 'plain-session', message_count: 4, pinned: true, title: 'Quarterly planning notes' } as never])
+
+    renderHeader('plain-session')
+
+    expect(sessionActionsMenuProps.current?.pinned).toBe(true)
+  })
+
+  it('hands the open chat row to the pin toggle', () => {
+    const onToggleSelectedPin = vi.fn()
+    $sessions.set([PLAIN_SESSION])
+
+    render(
+      <ChatHeader
+        activeSessionId="runtime-1"
+        isRoutedSessionView={false}
+        onDeleteSelectedSession={vi.fn()}
+        onToggleSelectedPin={onToggleSelectedPin}
+        selectedSessionId="plain-session"
+      />
+    )
+
+    const onPin = sessionActionsMenuProps.current?.onPin as undefined | (() => void)
+    onPin?.()
+
+    expect(onToggleSelectedPin).toHaveBeenCalledWith(PLAIN_SESSION)
+  })
+
+  it("reads and toggles the open chat's pin, never an earlier same-id copy on another connection", () => {
+    // A connection that shares an id (a copied or transferred session) lists its row first; the
+    // header must resolve the row through the open chat's owner, or it offers Unpin for this
+    // chat's pin and sends `pinned: false` to the other one (#148392).
+    const remoteCopy = {
+      connection_id: 'gateway-b',
+      id: 'shared-id',
+      message_count: 2,
+      pinned: true,
+      profile: 'default',
+      title: 'Remote copy'
+    } as never
+    const openChat = {
+      connection_id: 'local',
+      id: 'shared-id',
+      message_count: 7,
+      pinned: false,
+      profile: 'work',
+      title: 'My copy'
+    } as never
+    const onTogglePin = vi.fn()
+
+    $sessions.set([remoteCopy, openChat])
+    setSessionOwnerHint('shared-id', { connectionId: 'local', profile: 'work' })
+
+    render(
+      <ChatHeader
+        activeSessionId="runtime-1"
+        isRoutedSessionView={false}
+        onDeleteSelectedSession={vi.fn()}
+        onToggleSelectedPin={onTogglePin}
+        selectedSessionId="shared-id"
+      />
+    )
+
+    expect(sessionActionsMenuProps.current?.pinned).toBe(false)
+
+    const onPin = sessionActionsMenuProps.current?.onPin as undefined | (() => void)
+    onPin?.()
+
+    expect(onTogglePin).toHaveBeenCalledWith(openChat)
+    expect(onTogglePin).not.toHaveBeenCalledWith(remoteCopy)
   })
 
   it('opens the titlebar menu as a tab surface, so it never offers Open in new tab', () => {
