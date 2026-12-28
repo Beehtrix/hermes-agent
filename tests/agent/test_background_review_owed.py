@@ -27,7 +27,7 @@ def _spawn(agent, **kwargs):
 
 
 def _due(agent):
-    return memory_review_due(agent), skill_review_due(agent)
+    return memory_review_due(agent), skill_review_due(agent, [])
 
 
 def test_a_review_the_next_message_stops_is_due_again_until_one_gets_through(agent):
