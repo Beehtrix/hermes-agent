@@ -16,6 +16,7 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Callable, FrozenSet, Iterable, Optional
 
+from agent.i18n import t
 from gateway.session_identity import BROADCAST_DM_PLATFORMS, receiving_bridge_home
 from gateway.whatsapp_identity import whatsapp_principals
 
@@ -81,6 +82,9 @@ class SlashAccessPolicy:
     # id must be listed as-is.
     same_principal: Optional[Callable[[str, frozenset[str]], bool]] = field(
         default=None, compare=False, repr=False)
+    # The command list as the operator wrote it, no retired name replaced by its permission key. Skill and
+    # bundle names are matched against this one: a skill may carry a key's name (``goal-add``).
+    listed_names: frozenset[str] = frozenset()
 
     def is_admin(self, user_id: Optional[str]) -> bool:
         # Gating disabled -> everyone is admin so callers can use is_admin/can_run uniformly.
@@ -106,6 +110,19 @@ class SlashAccessPolicy:
         return bool(canonical_cmd) and (
             canonical_cmd in _ALWAYS_ALLOWED_FOR_USERS or canonical_cmd in self.user_runnable_commands
         )
+
+
+def admin_only_reply(policy: SlashAccessPolicy, command: str) -> str:
+    """The refusal of ``/<command>`` to a non-admin, with what they may run instead."""
+    allowed_preview = sorted(policy.user_runnable_commands)
+    if allowed_preview:
+        suffix = (
+            t("gateway.unauthorized.admin_only_can_run") + ", ".join(map(display_command, allowed_preview[:12]))
+            + ("…" if len(allowed_preview) > 12 else "") + t("gateway.unauthorized.admin_only_whoami_hint")
+        )
+    else:
+        suffix = t("gateway.unauthorized.admin_only_none")
+    return t("gateway.unauthorized.admin_only", command=command, suffix=suffix)
 
 
 _DISABLED_POLICY = SlashAccessPolicy(
@@ -145,6 +162,11 @@ def _coerce_command_list(raw: Any) -> frozenset[str]:
     return _coerce_list(raw, _key)
 
 
+def _coerce_name_list(raw: Any) -> frozenset[str]:
+    """The same list's names as written: no slash, lowercase, ``_`` spelled ``-`` (Telegram shows ``_``)."""
+    return _coerce_list(raw, lambda s: s.lstrip("/").lower().replace("_", "-"))
+
+
 def policy_from_extra(extra: dict, scope: str) -> SlashAccessPolicy:
     """Build a policy from a platform's ``extra`` dict for one scope.
 
@@ -153,12 +175,14 @@ def policy_from_extra(extra: dict, scope: str) -> SlashAccessPolicy:
     """
     admin_key, cmd_key = _SCOPE_KEYS.get(scope, _SCOPE_KEYS["dm"])
     admin_ids = _coerce_id_list(extra.get(admin_key))
-    cmds = _coerce_command_list(extra.get(cmd_key))
-    if scope == "dm" and not cmds:
-        cmds = _coerce_command_list(extra.get("group_user_allowed_commands"))
+    raw_cmds = extra.get(cmd_key)
+    if scope == "dm" and not _coerce_command_list(raw_cmds):
+        raw_cmds = extra.get("group_user_allowed_commands")
     # A list that names nobody still restricts the scope: "no admins" must not read as "no restriction".
     enabled = bool(admin_ids) or isinstance(extra.get(admin_key), list)
-    return SlashAccessPolicy(enabled=enabled, admin_user_ids=admin_ids, user_allowed_commands=cmds)
+    return SlashAccessPolicy(
+        enabled=enabled, admin_user_ids=admin_ids, user_allowed_commands=_coerce_command_list(raw_cmds),
+        listed_names=_coerce_name_list(raw_cmds))
 
 
 def policy_for_source(gateway_config: Any, source: Any) -> SlashAccessPolicy:
@@ -225,6 +249,7 @@ def policy_for_chat_type(extra: Any, chat_type: Any) -> SlashAccessPolicy:
             admin_user_ids=dm_policy.admin_user_ids & group_policy.admin_user_ids,
             user_allowed_commands=dm_policy.user_allowed_commands
             & group_policy.user_allowed_commands,
+            listed_names=dm_policy.listed_names & group_policy.listed_names,
         )
     return dm_policy if dm_policy.enabled else group_policy
 
