@@ -26,6 +26,7 @@ class OAuthServerConfig:
     include_iss_in_redirect: bool = True
     override_redirect_iss: str | None = None
     advertise_device_endpoint: bool = True
+    serve_metadata: bool = True  # answer the authorization-server metadata URLs, else 404
     requests: list[dict[str, Any]] = field(default_factory=list)
     _device_poll_count: int = 0
     _refresh_count: int = 0
@@ -82,7 +83,8 @@ class RunningFakeOAuthServer:
                     })
                     return
 
-                if path in ("/.well-known/oauth-authorization-server", "/.well-known/openid-configuration"):
+                if parent.config.serve_metadata and path in (
+                        "/.well-known/oauth-authorization-server", "/.well-known/openid-configuration"):
                     doc: dict[str, Any] = {
                         "issuer": parent.issuer,
                         "authorization_endpoint": f"{parent.issuer}/authorize",
