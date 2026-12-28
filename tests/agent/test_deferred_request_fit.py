@@ -137,3 +137,22 @@ def test_route_override_cap_is_checked_on_the_sent_body():
     agent.max_tokens = 200
     agent.request_overrides = {"extra_body": {"max_tokens": 100_000}}
     _assert_deferred_before_send(_run_marked(agent, _marker()))
+
+
+def test_stop_ends_the_wait_for_the_holder(monkeypatch):
+    """The turn waits for a running compaction; Stop must not have to wait with it."""
+    monkeypatch.setattr("agent.compaction.turn.deferral._MAX_WAITS", 3)
+    agent = _new_test_agent()
+    agent.max_tokens = 100_000
+    polls = []
+
+    def running():
+        polls.append(1)
+        if len(polls) == 4:
+            agent.interrupt()
+        assert len(polls) < 40, "still waiting after Stop"
+        return True
+
+    run = _run_marked(agent, DeferredSession("test-deferred", "holder-1", running))
+    run.create.assert_not_called()
+    assert run.result["interrupted"] and not run.result.get("compression_deferred")
