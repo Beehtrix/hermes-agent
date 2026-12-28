@@ -358,8 +358,7 @@ def _write_tool_pin(agent) -> None:
             except AttributeError:
                 mem_claimed = None
             mem_pin = sorted(mem_claimed) if isinstance(mem_claimed, (set, frozenset)) else None
-            built_against = (getattr(agent, "_tool_snapshot_generation", None),
-                             getattr(agent, "_tool_snapshot_selection", None))
+            built_against = getattr(agent, "_tool_snapshot_generation", None), _pinned_selection(agent)
         if isinstance(backend, str) and backend:
             pin["delegation_backend"] = backend  # what its delegate_task was built from: the session routes on it
         if mem_pin is not None:
@@ -377,6 +376,14 @@ def _write_tool_pin(agent) -> None:
 def _pinned_snapshot_key(session_id) -> tuple:
     from hermes_constants import hermes_home_key
     return hermes_home_key(), str(session_id)
+
+
+def _pinned_selection(agent) -> Optional[tuple]:
+    """The toolset selection, and whether the saved memory is withheld from this chat: when that ends, the
+    ``memory`` tool comes back like one a changed selection adds."""
+    selection = getattr(agent, "_tool_snapshot_selection", None)
+    withheld = getattr(agent, "withhold_saved_memory", False) is True
+    return (*selection, withheld) if isinstance(selection, tuple) else None
 
 
 def _record_pinned_snapshot(session_id, generation, selection) -> None:
@@ -400,7 +407,7 @@ def _pin_restore_held(agent, registered: set) -> tuple[bool, frozenset]:
         return False, frozenset()
     with _agent_tools_lock:
         pinned_against = _PINNED_SNAPSHOTS.get(_pinned_snapshot_key(session_id))
-    if pinned_against != (registry._generation, getattr(agent, "_tool_snapshot_selection", None)):
+    if pinned_against != (registry._generation, _pinned_selection(agent)):
         return pinned_against is not None, frozenset()
     return True, _frozen_tool_names(registered)
 
